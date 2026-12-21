@@ -9,13 +9,23 @@ Telegram открывает Mini App только по адресу `https://…
 адрес вида `https://какие-то-слова.trycloudflare.com`. Регистрация не нужна. Бот сам запускает
 cloudflared и сам ставит кнопку «📊 Прогрес» в чате.
 
+
+> **Быстрый запуск.** Дважды кликни `start.bat` в папке бота: он сам активирует `.venv`,
+> доставит библиотеки (если их нет) и запустит бота. Чтобы был ярлык на рабочем столе,
+> один раз запусти `make-desktop-shortcut.bat`.
+>
+> **Ошибка Cloudflare 1033 в «📊 Прогрес»** значит, что туннель не подключён. Бот теперь
+> подключает cloudflared через `http2` (TCP 443) и сам перезапускает туннель, если тот упал.
+> Если адрес сменился, закрой Mini App и открой её заново. При желании протокол меняется
+> в `.env`: `TUNNEL_PROTOCOL=quic` или `auto`.
+
 ---
 
 ## Шаг 1. Обнови файлы проекта
 
 1. Останови бота, если он запущен: в его окне нажми `Ctrl + C`.
-2. Распакуй архив `confidence-bot.zip` в папку `E:\8th-wonder-of-vibecoding\`
-   и согласись **заменить** файлы. Твой файл `.env` (с токенами) и папка `data` (с базой)
+2. Распакуй **содержимое** архива `confidence-bot.zip` прямо в папку `E:\8th-wonder-of-vibecoding\8th-wonder-of-vibecoding\`
+   (туда, где лежат папка `bot` и файл `requirements.txt`) и согласись **заменить** файлы. Твой файл `.env` (с токенами) и папка `data` (с базой)
    в архиве отсутствуют, поэтому они не пострадают.
 
 ## Шаг 2. Установи новые библиотеки
@@ -24,7 +34,7 @@ cloudflared и сам ставит кнопку «📊 Прогрес» в ча�
 
 ```
 E:
-cd E:\8th-wonder-of-vibecoding\confidence-bot
+cd E:\8th-wonder-of-vibecoding\8th-wonder-of-vibecoding
 .venv\Scripts\activate
 pip install -r requirements.txt
 ```
@@ -36,7 +46,7 @@ pip install -r requirements.txt
 1. Открой https://github.com/cloudflare/cloudflared/releases/latest
 2. В списке файлов (раздел **Assets**) скачай `cloudflared-windows-amd64.exe`.
 3. Переименуй его в `cloudflared.exe` и положи в папку
-   `E:\8th-wonder-of-vibecoding\confidence-bot` (рядом с `requirements.txt`).
+   `E:\8th-wonder-of-vibecoding\8th-wonder-of-vibecoding` (рядом с `requirements.txt`).
 
 Запускать этот файл вручную не нужно: бот запустит его сам.
 
@@ -55,6 +65,19 @@ MINIAPP_URL=
 ```
 
 Сохрани файл. Строки `BOT_TOKEN` и `GEMINI_API_KEY` не трогай.
+
+По желанию можно добавить и настройки ожидания Gemini (если не добавишь, будут такие же значения):
+
+```
+GEMINI_ATTEMPT_TIMEOUT=120
+GEMINI_TOTAL_TIMEOUT=600
+```
+
+Когда модель Gemini перегружена (ошибки 503/429), бот не сдаётся: он повторяет запрос
+с растущими паузами (2, 4, 8, 16, 30 секунд…), пока не получит ответ, и пишет в чате,
+что ждёт. Одна попытка ждёт не дольше `GEMINI_ATTEMPT_TIMEOUT` секунд, а всего бот
+пытается `GEMINI_TOTAL_TIMEOUT` секунд (10 минут). Если за это время ответа нет,
+бот предложит кнопку «🔁 Спробувати ще раз», а файлы конспекта не потеряются.
 
 ## Шаг 5. Запусти бота
 
@@ -127,7 +150,7 @@ python -m bot.main
 
 | Что видишь | Что сделать |
 |---|---|
-| `Не знайдено cloudflared` | Проверь, что файл называется именно `cloudflared.exe` и лежит в папке `confidence-bot` (шаг 3). |
+| `Не знайдено cloudflared` | Проверь, что файл называется именно `cloudflared.exe` и лежит в папке `E:\8th-wonder-of-vibecoding\8th-wonder-of-vibecoding` (шаг 3). |
 | `ModuleNotFoundError: fastapi` или `uvicorn` | Не выполнен шаг 2. Активируй `.venv` и снова `pip install -r requirements.txt`. |
 | Ошибка про порт `8080` (address already in use) | Порт занят другой программой. Поставь в `.env` `WEB_PORT=8081`. |
 | В Mini App написано «Відкрий Mini App з бота» | Ты открыл адрес в обычном браузере. Открывай кнопкой в Telegram. |

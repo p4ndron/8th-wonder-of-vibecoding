@@ -11,7 +11,7 @@ from . import zones as Z
 from . import runtime
 from .config import MAX_FILE_MB, QUESTIONS_PER_ROUND
 from .db import DB
-from .gemini import Gemini
+from .gemini import Gemini, GeminiTimeout
 
 log = logging.getLogger(__name__)
 router = Router()
@@ -55,6 +55,18 @@ def with_app(markup: InlineKeyboardMarkup) -> InlineKeyboardMarkup:
     if row:
         markup.inline_keyboard.append(row)
     return markup
+
+
+def wait_notifier(status: Message, base: str):
+    """Колбек для Gemini: показує в чаті, що модель зайнята і бот пробує знову."""
+    async def on_wait(attempt: int, delay: float, reason: str):
+        await status.edit_text(
+            f"{base}\n\n⏳ {reason.capitalize()}, чекаю {round(delay)} с і пробую ще раз (спроба {attempt + 1})…"
+        )
+    return on_wait
+
+
+FAIL_TIMEOUT = "⌛ Модель так і не відповіла (зараз вона дуже завантажена)."
 
 
 async def send_long(msg: Message, text: str, **kw):
@@ -146,13 +158,23 @@ async def on_done(cb: CallbackQuery, db: DB, gemini: Gemini, bot: Bot):
         await cb.answer("Спочатку надішли PDF або фото", show_alert=True)
         return
     await cb.answer()
-    await cb.message.edit_text(f"⏳ Читаю матеріал ({len(files)} файл.)… це може зайняти до хвилини.")
+    base = f"⏳ Читаю матеріал ({len(files)} файл.)… це може зайняти до хвилини."
+    await cb.message.edit_text(base)
     try:
         blobs = []
         for f in files:
             buf: BytesIO = await bot.download(f["file_id"], destination=BytesIO())
             blobs.append((buf.getvalue(), f["mime_type"]))
-        summary = await gemini.summarize(blobs)
+        summary = await gemini.summarize(blobs, on_wait=wait_notifier(cb.message, base))
+    except GeminiTimeout:
+        log.exception("summarize timed out")
+        for f in files:  # повертаємо файли, щоб можна було просто натиснути «Готово» ще раз
+            await db.add_pending(cb.from_user.id, f["file_id"], f["mime_type"])
+        await cb.message.edit_text(
+            FAIL_TIMEOUT + " Файли збережено, спробуй ще раз за кілька хвилин.",
+            reply_markup=kb([("🔁 Спробувати ще раз", Act(action="done"))]),
+        )
+        return
     except Exception:
         log.exception("summarize failed")
         await cb.message.edit_text("😔 Не вдалося обробити матеріал. Спробуй ще раз або надішли чіткіше фото.")
@@ -172,7 +194,12 @@ async def begin_round(bot: Bot, chat_id: int, db: DB, gemini: Gemini, user_id: i
     material = await db.get_material(material_id)
     status = await bot.send_message(chat_id, "⏳ Складаю питання…")
     try:
-        qs = await gemini.make_quiz(material["summary"], QUESTIONS_PER_ROUND, focus)
+        qs = await gemini.make_quiz(material["summary"], QUESTIONS_PER_ROUND, focus,
+                                    on_wait=wait_notifier(status, "⏳ Складаю питання…"))
+    except GeminiTimeout:
+        log.exception("make_quiz timed out")
+        await status.edit_text(FAIL_TIMEOUT + " Спробуй ще раз за кілька хвилин: /test")
+        return
     except Exception:
         log.exception("make_quiz failed")
         await status.edit_text("😔 Не вдалося скласти питання. Спробуй ще раз: /test")
