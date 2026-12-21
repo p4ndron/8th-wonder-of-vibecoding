@@ -1,1 +1,12 @@
+# секреты и локальные данные — не в git
 .env
+data/
+*.db
+# окружение Python
+.venv/
+venv/
+__pycache__/
+# большие бинарники
+cloudflared*.exe
+# сборка фронта
+miniapp/node_modules/
